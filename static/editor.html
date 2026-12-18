@@ -1,0 +1,134 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Créateur de scène</title>
+<style>
+:root{--bg:#10151c;--card:#5bc0f8;--accent:#6ee7c8;--txt:#e8eef5}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--txt);padding:14px;max-width:760px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+a{color:var(--card)}h3{font-size:15px;margin:18px 0 8px}
+#stage{position:relative;width:100%;aspect-ratio:16/9;background:var(--card);border-radius:14px;overflow:hidden;touch-action:none;user-select:none}
+.q{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0;touch-action:none;background:#ec4899}
+.q video{width:100%;height:100%;object-fit:fill;pointer-events:none}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#ov polygon{fill:none;stroke:#fff;stroke-width:2;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.hd{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:#fff;border:4px solid #ec4899;touch-action:none}
+.bar{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;padding:8px 10px;border-radius:10px;border:0}
+input[type=text]{width:100%;background:#1d2733;color:var(--txt)}
+select{flex:1;min-width:0}button{background:var(--card);color:#04202e;font-weight:700}
+button.g{background:var(--accent)}button.r{background:#e5484d;color:#fff}
+label{display:block;margin:8px 0}.hint{font-size:13px;opacity:.7}
+.clip{background:var(--card);color:#04202e;border-radius:12px;padding:8px;display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600}
+.clip input{width:60px;padding:4px}.clip button{padding:2px 8px;background:#fff8}
+#msg{height:20px;font-size:13px;color:var(--accent)}
+</style></head><body>
+<header><a href="/">← Catalogue</a><b>Créateur de scène</b></header>
+<div id="stage"></div>
+<p class="hint">Touche une animation pour la sélectionner. Glisse-la pour la déplacer, tire les ronds blancs pour déformer chaque coin.</p>
+<div class="bar"><select id="addVideo"></select><button onclick="addItem()">+ Animation</button></div>
+<label>Taille <span id="sizev">100 %</span><input type="range" id="size" min="30" max="300" value="100" style="width:100%"></label>
+<label>Orientation <span id="rotv">0°</span><input type="range" id="rot" min="-180" max="180" value="0" style="width:100%"></label>
+<div class="bar"><button class="r" onclick="removeSel()">Retirer l'animation sélectionnée</button></div>
+<label>Nom <input type="text" id="name"></label>
+<label>Trigger <input type="text" id="trigger" placeholder="ex : mouvement_salon"></label>
+<label><input type="checkbox" id="lv"> Mode boucle vidéo</label>
+<h3>Ajout de son (timeline)</h3>
+<div class="bar" id="tl"></div>
+<div class="bar"><select id="addSound"></select><button onclick="addSnd()">+ Son</button></div>
+<label><input type="checkbox" id="la"> Mode boucle audio</label>
+<label>Niveau sonore <span id="volv"></span><input type="range" id="vol" min="0" max="100" style="width:100%"></label>
+<div class="bar"><button class="g" onclick="save()">Enregistrer</button><button class="g" onclick="play()">▶ Projeter</button>
+<button onclick="stopP()">■ Arrêter</button><button class="r" onclick="del()">Supprimer la scène</button></div>
+<div id="msg"></div>
+<script src="/quad.js"></script>
+<script>
+const $=i=>document.getElementById(i),id=new URLSearchParams(location.search).get('id');
+const api=(u,o)=>fetch(u,o).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
+const send=(u,m,b)=>api(u,{method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+const stage=$('stage'),NS='http://www.w3.org/2000/svg';
+let S,C,sel=-1,els=[],hds=[],poly=null,lastRot=0,lastSize=100;
+const msg=t=>{$('msg').textContent=t;setTimeout(()=>$('msg').textContent='',3000)};
+const dims=()=>{const r=stage.getBoundingClientRect();return[r.width,r.height]};
+async function init(){
+ C=await api('/api/catalog');S=await api('/api/scenes/'+id);
+ S.items.forEach(it=>{if(!it.quad)it.quad=rectQuad(it)});
+ $('addVideo').innerHTML=C.videos.map(v=>`<option>${v}</option>`).join('')||'<option value="">(aucune vidéo)</option>';
+ $('addSound').innerHTML=C.sounds.map(v=>`<option>${v}</option>`).join('')||'<option value="">(aucun son)</option>';
+ $('name').value=S.name;$('trigger').value=S.trigger;$('lv').checked=S.loop_video;
+ $('la').checked=S.loop_audio;$('vol').value=S.volume;$('volv').textContent=S.volume+' %';
+ $('vol').oninput=e=>$('volv').textContent=e.target.value+' %';
+ $('rot').oninput=e=>{const v=+e.target.value;$('rotv').textContent=v+'°';
+  const a=(v-lastRot)*Math.PI/180;lastRot=v;xform((p,c)=>{const dx=p[0]-c[0],dy=p[1]-c[1];
+   return[c[0]+dx*Math.cos(a)-dy*Math.sin(a),c[1]+dx*Math.sin(a)+dy*Math.cos(a)]})};
+ $('size').oninput=e=>{const v=+e.target.value;$('sizev').textContent=v+' %';
+  const f=v/lastSize;lastSize=v;xform((p,c)=>[c[0]+(p[0]-c[0])*f,c[1]+(p[1]-c[1])*f])};
+ addEventListener('resize',update);
+ draw();
+}
+function xform(fn){ // applique fn à chaque coin, en pixels, autour du centre
+ if(sel<0)return;const[W,H]=dims(),it=S.items[sel];
+ const px=it.quad.map(p=>[p[0]*W/100,p[1]*H/100]);
+ const c=[px.reduce((s,p)=>s+p[0],0)/4,px.reduce((s,p)=>s+p[1],0)/4];
+ it.quad=px.map(p=>fn(p,c)).map(p=>[p[0]/W*100,p[1]/H*100]);update();
+}
+function draw(){
+ stage.innerHTML='';els=[];
+ S.items.forEach((it,n)=>{
+  const d=document.createElement('div');d.className='q';
+  d.innerHTML=`<video src="/media/video/${encodeURIComponent(it.video)}" muted loop autoplay playsinline preload="auto"></video>`;
+  d.onpointerdown=e=>{select(n);const[W,H]=dims(),o=it.quad.map(p=>[...p]);
+   track(e,(dx,dy)=>{it.quad=o.map(p=>[p[0]+dx/W*100,p[1]+dy/H*100])})};
+  stage.append(d);els.push(d);
+ });
+ buildOverlay();update();drawTl();
+}
+function select(n){if(n===sel)return;sel=n;lastRot=0;lastSize=100;
+ $('rot').value=0;$('size').value=100;$('rotv').textContent='0°';$('sizev').textContent='100 %';buildOverlay();update()}
+function buildOverlay(){
+ stage.querySelectorAll('.hd,svg').forEach(e=>e.remove());hds=[];poly=null;
+ if(sel<0||!S.items[sel])return;
+ const svg=document.createElementNS(NS,'svg');svg.id='ov';svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');
+ poly=document.createElementNS(NS,'polygon');svg.append(poly);stage.append(svg);
+ const it=S.items[sel];
+ for(let i=0;i<4;i++){const h=document.createElement('div');h.className='hd';
+  h.onpointerdown=e=>{const[W,H]=dims(),o=[...it.quad[i]];
+   track(e,(dx,dy)=>{it.quad[i]=[o[0]+dx/W*100,o[1]+dy/H*100]})};
+  stage.append(h);hds.push(h)}
+}
+function update(){
+ const[W,H]=dims();
+ S.items.forEach((it,n)=>{if(els[n])placeQuad(els[n],it.quad,W,H)});
+ if(sel>=0&&S.items[sel]&&poly){const q=S.items[sel].quad;
+  poly.setAttribute('points',q.map(p=>p.join(',')).join(' '));
+  q.forEach((p,i)=>{hds[i].style.left=p[0]+'%';hds[i].style.top=p[1]+'%'})}
+}
+function track(e,fn){
+ e.preventDefault();e.stopPropagation();const sx=e.clientX,sy=e.clientY;
+ const mv=ev=>{fn(ev.clientX-sx,ev.clientY-sy);update()};
+ const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};
+ addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);
+}
+function drawTl(){
+ $('tl').innerHTML='';
+ S.sounds.forEach((x,n)=>{
+  const d=document.createElement('div');d.className='clip';
+  d.innerHTML=`${n+1}. ${x.file} à <input type="number" min="0" step="0.5" value="${x.start}"> s <button>✕</button>`;
+  d.querySelector('input').onchange=e=>x.start=Math.max(0,+e.target.value||0);
+  d.querySelector('button').onclick=()=>{S.sounds.splice(n,1);drawTl()};
+  $('tl').append(d);
+ });
+}
+function addItem(){const v=$('addVideo').value;if(!v)return;
+ S.items.push({video:v,quad:[[10,10],[50,10],[50,50],[10,50]]});sel=-1;draw();select(S.items.length-1)}
+function removeSel(){if(sel<0)return;S.items.splice(sel,1);sel=-1;draw()}
+function addSnd(){const f=$('addSound').value;if(!f)return;S.sounds.push({file:f,start:0});drawTl()}
+async function save(){
+ Object.assign(S,{name:$('name').value||'Scène',trigger:$('trigger').value,loop_video:$('lv').checked,
+  loop_audio:$('la').checked,volume:+$('vol').value});
+ try{S=await send('/api/scenes/'+id,'PUT',S);msg('Enregistré ✓');return true}catch(e){msg('Échec de l\'enregistrement')}
+}
+async function play(){if(!await save())return;try{await send('/api/scenes/'+id+'/play','POST');msg('Projection lancée')}catch(e){msg('Échec de la projection')}}
+async function stopP(){await send('/api/stop','POST')}
+async function del(){if(confirm('Supprimer cette scène ?')){await api('/api/scene/'+id,{method:'DELETE'});location.href='/'}}
+init();
+</script></body></html>

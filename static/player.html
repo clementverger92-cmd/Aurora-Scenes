@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Lecture</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
+.q{position:absolute;left:0;top:0;width:1280px;height:720px;transform-origin:0 0}
+.q video{width:100%;height:100%;object-fit:fill}</style>
+<script src="/quad.js"></script>
+<script>
+(async()=>{
+const id=new URLSearchParams(location.search).get('id');
+const s=await (await fetch('/api/scenes/'+id)).json();
+const els=[];
+const upd=()=>els.forEach(([el,q])=>placeQuad(el,q,innerWidth,innerHeight));
+s.items.forEach(i=>{const d=document.createElement('div');d.className='q';
+ const v=document.createElement('video');v.src='/media/video/'+encodeURIComponent(i.video);
+ v.muted=true;v.loop=s.loop_video;v.autoplay=true;v.playsInline=true;
+ d.append(v);document.body.append(d);els.push([d,i.quad||rectQuad(i)]);v.play().catch(()=>{});});
+upd();addEventListener('resize',upd);
+s.sounds.forEach(x=>{const a=new Audio('/media/sound/'+encodeURIComponent(x.file));
+ a.loop=s.loop_audio;a.volume=s.volume/100;
+ setTimeout(()=>a.play().catch(()=>{}),x.start*1000);});
+})();
+</script>
